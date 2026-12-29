@@ -452,7 +452,9 @@ const investAtivo = i => i.vencimento > hoje();
 const totalInvestido = () => dados.invests.filter(investAtivo).reduce((s, i) => s + i.valor, 0);
 // Entradas "por receber" (pendente) contam como ganhas no mês, mas só entram no saldo quando são pagas.
 const sinalTx = t => t.pendente ? 0 : (t.tipo === "receita" ? t.valor : -t.valor);
-const dataSaldo = t => t.pagoEm || t.data; // dia em que o dinheiro mexeu mesmo no saldo
+// dia em que o dinheiro mexeu mesmo no saldo. Um registo com data futura já está descontado do saldo,
+// por isso conta hoje: assim o gráfico acaba sempre em hoje e não mostra meses que ainda não chegaram
+const dataSaldo = t => { const d = t.pagoEm || t.data, h = hoje(); return d > h ? h : d; };
 const totalPendentes = () => dados.txs.filter(t => t.pendente).reduce((s, t) => s + t.valor, 0);
 // só existe nas contas que ligarem a opção "pagar a parte desta pessoa" numa categoria
 const catRita = () => CATS.find(c => c.meias);

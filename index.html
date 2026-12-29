@@ -1498,6 +1498,7 @@ function vistaDividas() {
         <input id="d-valor" type="text" inputmode="decimal" placeholder="Valor €">
       </div>
       <button class="botao-verde" style="padding:11px" onclick="novaOutraDivida()">Adicionar dívida</button>
+      <p class="rotulo-campo" style="margin:8px 2px 0">O valor sai já do teu saldo e volta quando te pagarem. Trabalho por receber regista-se no +, com "Ainda não me pagaram".</p>
     </div>
 
     ${totalGeral === 0 ? `<p class="vazio-msg">Ninguém te deve nada 👌</p>` : ""}
@@ -1536,10 +1537,23 @@ function vistaDividas() {
     }).join("")}
   </div>`;
 }
+// Uma dívida criada à mão é dinheiro que já saiu: desconta logo do saldo, sem aparecer nos gastos.
+// As que vêm de uma despesa dividida (origemTx) já foram descontadas nessa despesa.
+const idLivre = () => Math.max(Date.now(), ...dados.txs.map(x => x.id + 1)); // nunca repete um id
+const notaSaida = d => "Adiantei a " + d.quem + (d.desc ? " — " + d.desc : "");
+function saidaDivida(d) {
+  if (d.origemTx) return;
+  const t = dados.txs.find(x => x.dividaId === d.id);
+  if (t) { t.valor = d.valor; t.data = d.data; t.nota = notaSaida(d); return; }
+  dados.txs.push({
+    id: idLivre(), tipo: "gasto", conta: "minha", valor: d.valor,
+    cat: null, data: d.data || hoje(), nota: notaSaida(d), reembolsado: false, neutro: true, dividaId: d.id,
+  });
+}
 // Volta a entrar no saldo, mas nunca aparece como "recebido".
 function registarAcerto(valor, nota) {
   dados.txs.push({
-    id: Date.now(), tipo: "receita", conta: "minha", valor,
+    id: idLivre(), tipo: "receita", conta: "minha", valor,
     cat: null, data: hoje(), nota, reembolsado: false, neutro: true,
   });
 }
@@ -1575,6 +1589,7 @@ function receberTudoPessoa(k) {
   if (!confirm(nome + " pagou-te tudo (" + eur(total) + ")?")) return;
   txs.forEach(t => { t.reembolsado = true; });
   pends.forEach(marcarPago);
+  outras.forEach(saidaDivida);
   dados.outras = dados.outras.filter(d => chaveNome(d.quem) !== k);
   if (acerto > 0) registarAcerto(acerto, "Recebido de " + nome);
   gravar();
@@ -1586,9 +1601,12 @@ function novaOutraDivida() {
   const desc = document.getElementById("d-desc").value.trim();
   const v = parseFloat((document.getElementById("d-valor").value || "").replace(",", "."));
   if (!quem || !v || v <= 0) { toast("Preenche quem e o valor", true); return; }
-  dados.outras.push({ id: Date.now(), quem, desc, valor: v, data: hoje() });
+  const d = { id: Date.now(), quem, desc, valor: v, data: hoje() };
+  dados.outras.push(d);
+  saidaDivida(d);
   gravar();
   render();
+  toast("Dívida criada — " + eur(v) + " a menos no saldo");
 }
 function abrirEdicaoOutra(id) {
   const d = dados.outras.find(x => x.id === id);
@@ -1630,6 +1648,7 @@ function guardarOutraEditada(id) {
   if (!quem || !v || v <= 0) { toast("Preenche quem e o valor", true); return; }
   d.quem = quem; d.desc = desc; d.valor = v;
   if (data) d.data = data;
+  saidaDivida(d);
   gravar();
   render();
   toast("Dívida atualizada");
@@ -1638,6 +1657,7 @@ function receberOutra(id) {
   const d = dados.outras.find(d => d.id === id);
   if (!d) return;
   if (!confirm(d.quem + " pagou-te " + eur(d.valor) + "?")) return;
+  saidaDivida(d);
   registarAcerto(d.valor, "Dívida recebida: " + d.quem + (d.desc ? " — " + d.desc : ""));
   dados.outras = dados.outras.filter(x => x.id !== id);
   gravar();
@@ -1645,7 +1665,10 @@ function receberOutra(id) {
   toast("Recebido — entrou no saldo");
 }
 function apagarOutra(id) {
-  if (!confirm("Apagar esta dívida?")) return;
+  const manual = dados.txs.some(t => t.dividaId === id);
+  if (!confirm(manual ? "Apagar esta dívida? O dinheiro volta a contar no teu saldo. Se não te vão pagar, regista-o também como gasto."
+    : "Apagar esta dívida?")) return;
+  dados.txs = dados.txs.filter(t => t.dividaId !== id);
   dados.outras = dados.outras.filter(x => x.id !== id);
   gravar();
   render();
@@ -1875,7 +1898,7 @@ function acertarSaldo() {
     cat: dif > 0 ? null : "outros",
     data: hoje(),
     nota: "Acerto de saldo",
-    reembolsado: false,
+    reembolsado: false, neutro: true, // mexe no saldo, mas não é gasto nem ganho
   });
   gravar();
   render();

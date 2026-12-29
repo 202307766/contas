@@ -582,7 +582,6 @@ function renderFalhaCarregar() {
   </div>`;
 }
 function mudarVista(v) {
-  if (v !== "invest" && pinDefinido()) valoresVisiveis = false;
   vista = v;
   render();
 }
@@ -605,6 +604,9 @@ function render() {
   </div>
   <div id="corpo"></div>
   <div id="modal"></div>`;
+  renderCorpo();
+}
+function renderCorpo() {
   const corpo = document.getElementById("corpo");
   if (vista === "painel") corpo.innerHTML = vistaPainel();
   else if (vista === "invest") corpo.innerHTML = vistaInvest();
@@ -1814,7 +1816,7 @@ function vistaDefs() {
     <p class="sec-titulo">Código dos valores</p>
     <div class="form-inline">
       <p class="rotulo-campo">${pinDefinido()
-        ? "Ativo: é preciso o código para ver a conta corrente e o investido. Ao sair deste menu, voltam a ficar ocultos."
+        ? "Ativo: é preciso o código para ver a conta corrente e o investido. Ficam visíveis até os ocultares ou saíres da app."
         : "Sem código: os valores começam ocultos, mas basta tocar no olho para os ver."}</p>
       <button class="botao-verde" style="padding:11px;background:var(--tinta)"
         onclick="abrirPin('${pinDefinido() ? "trocar" : "definir"}')">${pinDefinido() ? "Alterar código" : "Definir código"}</button>
@@ -3112,6 +3114,19 @@ function hashPin(codigo) {
   }
   return h.toString(16);
 }
+// Sair da app (ecrã inicial, outra app, bloquear o telemóvel) volta a trancar os valores.
+// Só redesenha o corpo: uma folha aberta e o que já estava escrito nos campos ficam como estavam.
+function trancarValores() {
+  if (!valoresVisiveis) return;
+  valoresVisiveis = false;
+  const corpo = document.getElementById("corpo");
+  if (!corpo || vista !== "invest") return;
+  const escrito = [...corpo.querySelectorAll("input[id]")].map(i => [i.id, i.value]);
+  renderCorpo();
+  escrito.forEach(([id, v]) => { const i = document.getElementById(id); if (i) i.value = v; });
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden) trancarValores(); });
+window.addEventListener("pagehide", trancarValores);
 function alternarValores() {
   if (valoresVisiveis) { valoresVisiveis = false; render(); return; }
   if (!pinDefinido()) { valoresVisiveis = true; render(); return; }

@@ -1698,6 +1698,8 @@ function vistaInvest() {
       ${valoresVisiveis ? "🙈 Ocultar valores" : "👁️ Mostrar valores" + (pinDefinido() ? " (código)" : "")}
     </button>
 
+    ${barrasVariacao()}
+
     <p class="sec-titulo">Evolução do dinheiro total</p>
     ${graficoSaldo()}
 
@@ -1922,14 +1924,20 @@ const diaMais = (s, n) => new Date(Date.parse(s + "T00:00:00Z") + n * 86400000).
 const chaveDeIdx = n => Math.floor(n / 12) + "-" + String(n % 12 + 1).padStart(2, "0");
 const idxDeChave = k => +k.slice(0, 4) * 12 + (+k.slice(5, 7) - 1);
 
+// Um acerto de saldo corrige um erro antigo, não é dinheiro que entrou ou saiu nesse dia:
+// nos gráficos conta desde o primeiro registo, para não parecer que esse mês subiu ou desceu.
+function diasGrafico() {
+  const eAcerto = t => /^acerto de saldo/i.test(t.nota || "");
+  const primeiro = dados.txs.reduce((m, t) => { const d = dataSaldo(t); return !m || d < m ? d : m; }, "");
+  return dados.txs.map(t => ({ d: eAcerto(t) ? primeiro : dataSaldo(t), v: sinalTx(t) }));
+}
 // devolve os pontos { k, v, dia } do período: diários em 1M/3M, mensais nos restantes
 function serieSaldo(periodo) {
   const porDia = {}, porMes = {};
-  dados.txs.forEach(t => {
-    const d = dataSaldo(t);
-    porDia[d] = (porDia[d] || 0) + sinalTx(t);
+  diasGrafico().forEach(({ d, v }) => {
+    porDia[d] = (porDia[d] || 0) + v;
     const m = d.slice(0, 7);
-    porMes[m] = (porMes[m] || 0) + sinalTx(t);
+    porMes[m] = (porMes[m] || 0) + v;
   });
   const dias = Object.keys(porDia).sort();
   if (!dias.length) return null;
@@ -2101,25 +2109,29 @@ function graficoSaldo() {
       <div><p class="r">Em média</p><p class="v mono" style="color:${corVar(porPasso)}">${media}</p><p class="q">por ${serie[0].dia ? "semana" : "mês"}</p></div>
     </div>
     ${pinDefinido() ? `<button class="btn-ver" onclick="alternarValores()">${ver ? "🙈 Ocultar valores" : "👁 Ver valores em €"}</button>` : ""}
-    ${barrasVariacao(ver)}
   </div>`;
 }
 
 // barras: quanto o dinheiro total subiu ou desceu em cada mês
-function barrasVariacao(ver) {
+let mesesVar = 6;
+function mudarMesesVar(n) {
+  mesesVar = n;
+  const el = document.getElementById("cartao-variacao");
+  if (el) el.outerHTML = barrasVariacao();
+}
+function barrasVariacao() {
   const porMes = {};
-  dados.txs.forEach(t => { const m = dataSaldo(t).slice(0, 7); porMes[m] = (porMes[m] || 0) + sinalTx(t); });
+  diasGrafico().forEach(({ d, v }) => { const m = d.slice(0, 7); porMes[m] = (porMes[m] || 0) + v; });
   const chaves = Object.keys(porMes).sort();
-  if (chaves.length < 2) return "";
+  if (chaves.length < 2) return `<div id="cartao-variacao"></div>`;
   const iPrim = idxDeChave(chaves[0]);
   const ult = chaves[chaves.length - 1];
   const iFim = idxDeChave(ult > hoje().slice(0, 7) ? ult : hoje().slice(0, 7));
-  const quantos = periodoSaldo === "12m" || periodoSaldo === "tudo" ? 12 : 6;
   // o primeiro mês de registos fica de fora: inclui o saldo de partida e esmagava as outras barras
-  const iIni = Math.max(iFim - quantos + 1, iPrim + 1);
+  const iIni = Math.max(iFim - mesesVar + 1, iPrim + 1);
   const ms = [];
   for (let i = iIni; i <= iFim; i++) ms.push({ i, v: porMes[chaveDeIdx(i)] || 0 });
-  if (!ms.length) return "";
+  if (!ms.length) return `<div id="cartao-variacao"></div>`;
 
   const W = 300, H = 132, T = 16, B = H - 30;
   const maxPos = Math.max(0, ...ms.map(m => m.v)), maxNeg = Math.max(0, ...ms.map(m => -m.v));
@@ -2134,8 +2146,21 @@ function barrasVariacao(ver) {
   const sobe = ms.filter(m => m.v > 0).length, desce = ms.filter(m => m.v < 0).length;
   const media = ms.reduce((s, m) => s + m.v, 0) / ms.length;
 
+  const atual = ms[ms.length - 1];
   return `
-    <p class="rotulo-campo" style="margin-top:16px">Variação mês a mês</p>
+  <div id="cartao-variacao">
+  <p class="sec-titulo">Variação mês a mês</p>
+  <div class="grafico-card sem-swipe">
+    <div style="display:flex;align-items:flex-start;gap:10px;margin-bottom:8px">
+      <div style="flex:1;min-width:0">
+        <p style="font-size:11px;letter-spacing:0.1em;text-transform:uppercase;color:var(--cinza)">${MESES[atual.i % 12]} até agora</p>
+        <p class="mono" style="font-size:24px;font-weight:700;margin-top:2px;color:${corVar(atual.v)}">${comSinal(atual.v, eur(Math.abs(atual.v)))}</p>
+      </div>
+      <div class="periodos" style="width:96px;margin:0">
+        <button class="${mesesVar === 6 ? "sel" : ""}" onclick="mudarMesesVar(6)">6M</button>
+        <button class="${mesesVar === 12 ? "sel" : ""}" onclick="mudarMesesVar(12)">1A</button>
+      </div>
+    </div>
     <svg viewBox="0 0 ${W} ${H}">
       ${ms.map((m, j) => {
         const cx = slot * (j + 0.5);
@@ -2143,12 +2168,14 @@ function barrasVariacao(ver) {
         const y = m.v >= 0 ? zeroY - h : zeroY;
         return `
         <rect x="${(cx - lb / 2).toFixed(1)}" y="${y.toFixed(1)}" width="${lb.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${m.v >= 0 ? "var(--verde)" : "var(--vermelho)"}" opacity="${m.i === mesHoje ? 1 : 0.7}"/>
-        ${ver && m.v !== 0 ? `<text x="${cx.toFixed(1)}" y="${(m.v >= 0 ? y - 4 : y + h + 10).toFixed(1)}" text-anchor="middle" font-size="${ms.length > 8 ? 7.5 : 9.5}" fill="${corVar(m.v)}" style="font-family:ui-monospace,Menlo,monospace">${curto(m.v)}</text>` : ""}
+        ${m.v !== 0 ? `<text x="${cx.toFixed(1)}" y="${(m.v >= 0 ? y - 4 : y + h + 10).toFixed(1)}" text-anchor="middle" font-size="${ms.length > 8 ? 7.5 : 9.5}" fill="${corVar(m.v)}" style="font-family:ui-monospace,Menlo,monospace">${curto(m.v)}</text>` : ""}
         <text x="${cx.toFixed(1)}" y="${H - 4}" text-anchor="middle" font-size="9.5" fill="${m.i === mesHoje ? "var(--tinta)" : "var(--cinza)"}" font-weight="${m.i === mesHoje ? 600 : 400}">${MESES[m.i % 12].slice(0, 3)}</text>`;
       }).join("")}
       <line x1="0" y1="${zeroY.toFixed(1)}" x2="${W}" y2="${zeroY.toFixed(1)}" stroke="var(--cinza)" stroke-width="1" opacity="0.6"/>
     </svg>
-    <p class="dica-graf" style="margin-top:6px">${sobe} ${sobe === 1 ? "mês" : "meses"} a subir · ${desce} a descer${ver ? ` · média <b class="mono" style="color:${corVar(media)}">${comSinal(media, eur0(Math.abs(media)))}</b>/mês` : ""}</p>`;
+    <p class="dica-graf" style="margin-top:6px">${sobe} ${sobe === 1 ? "mês" : "meses"} a subir · ${desce} a descer · média <b class="mono" style="color:${corVar(media)}">${comSinal(media, eur0(Math.abs(media)))}</b>/mês</p>
+  </div>
+  </div>`;
 }
 
 // ---------- metas de poupança ----------

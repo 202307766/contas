@@ -2562,9 +2562,22 @@ function seccaoFixas(gastoMes, fixasMes) {
 }
 
 // ---------- maiores despesas e gastos que se repetem (mês à vista) ----------
-function cartaoTopo(doMes, gastoMes) {
-  const gastos = doMes.filter(t => t.tipo === "gasto" && visivel(t));
-  if (!gastos.length) return "";
+// segue a categoria escolhida no cartão "Categorias ao longo do tempo"
+function cartaoTopo() {
+  const mk = chaveDeIdx(idxMes(mes)), todas = catTempo === "todas";
+  const doMes = dados.txs.filter(t => t.tipo === "gasto" && visivel(t) && t.data.slice(0, 7) === mk);
+  const gastos = todas ? doMes : doMes.filter(t => t.cat === catTempo);
+  const gastoMes = somaVisivel(gastos);
+  const base = todas ? "do mês" : "da categoria";
+  const cs = catDe(catTempo);
+  if (!gastos.length) return todas ? `<div id="cartao-topo"></div>` : `
+  <div id="cartao-topo">
+    <p class="sec-titulo">${cs.icone} ${esc(cs.nome)} — ${MESES[mes.getMonth()]}</p>
+    <div class="grafico-card"><p class="vazio-msg" style="padding:8px 0">Sem gastos nesta categoria em ${MESES[mes.getMonth()]}.</p></div>
+  </div>`;
+  const porCat = {};
+  gastos.forEach(t => { const c = porCat[t.cat] || (porCat[t.cat] = { n: 0, total: 0 }); c.n++; c.total += valorVisivel(t); });
+  const topCats = Object.entries(porCat).map(([id, c]) => ({ ...catDe(id), id, ...c })).sort((a, b) => b.total - a.total).slice(0, 5);
   const dm = t => t.data.split("-").reverse().slice(0, 2).join("/");
   const top = gastos.slice().sort((a, b) => valorVisivel(b) - valorVisivel(a)).slice(0, 5);
   const grupos = {};
@@ -2576,7 +2589,18 @@ function cartaoTopo(doMes, gastoMes) {
   });
   const rep = Object.values(grupos).filter(g => g.n >= 2).sort((a, b) => b.total - a.total).slice(0, 5);
   return `
-  <p class="sec-titulo">Maiores despesas — ${MESES[mes.getMonth()]}</p>
+  <div id="cartao-topo">
+  ${todas ? `
+  <p class="sec-titulo">Onde gastei mais — ${MESES[mes.getMonth()]}</p>
+  <div class="grafico-card">
+    ${topCats.map(c => `
+      <div class="linha-top" onclick="mudarCatTempo('${c.id}')" style="cursor:pointer">
+        <div class="leg-icone" style="background:${c.cor};width:30px;height:30px;font-size:14px">${c.icone}</div>
+        <div class="nm">${esc(c.nome)}<small>${c.n} registo${c.n > 1 ? "s" : ""}</small></div>
+        <div class="vl mono">${eur(c.total)}<small>${Math.round(c.total / gastoMes * 100)}% do mês</small></div>
+      </div>`).join("")}
+  </div>` : ""}
+  <p class="sec-titulo">Maiores despesas ${todas ? "" : "em " + esc(cs.nome) + " "}— ${MESES[mes.getMonth()]}</p>
   <div class="grafico-card">
     ${top.map(t => {
       const c = catDe(t.cat), v = valorVisivel(t);
@@ -2584,7 +2608,7 @@ function cartaoTopo(doMes, gastoMes) {
       <div class="linha-top">
         <div class="leg-icone" style="background:${c.cor};width:30px;height:30px;font-size:14px">${c.icone}</div>
         <div class="nm">${esc(t.nota || c.nome)}<small>${dm(t)} · ${c.nome}</small></div>
-        <div class="vl mono">${eur(v)}<small>${gastoMes > 0 ? Math.round(v / gastoMes * 100) : 0}% do mês</small></div>
+        <div class="vl mono">${eur(v)}<small>${gastoMes > 0 ? Math.round(v / gastoMes * 100) : 0}% ${base}</small></div>
       </div>`;
     }).join("")}
     <p class="rotulo-campo" style="margin-top:14px">Gastos que se repetem</p>
@@ -2594,9 +2618,10 @@ function cartaoTopo(doMes, gastoMes) {
       <div class="linha-top">
         <div class="leg-icone" style="background:${c.cor};width:30px;height:30px;font-size:14px">${c.icone}</div>
         <div class="nm">${esc(g.nome)}<small>${g.n} vezes · média ${eur(g.total / g.n)}</small></div>
-        <div class="vl mono">${eur(g.total)}<small>${gastoMes > 0 ? Math.round(g.total / gastoMes * 100) : 0}% do mês</small></div>
+        <div class="vl mono">${eur(g.total)}<small>${gastoMes > 0 ? Math.round(g.total / gastoMes * 100) : 0}% ${base}</small></div>
       </div>`;
     }).join("") : `<p class="dica" style="text-align:left;margin:4px 0 0">Nada repetido este mês. Junta-os pela descrição: escreve sempre igual (ex: "Café").</p>`}
+  </div>
   </div>`;
 }
 
@@ -2610,6 +2635,8 @@ function refrescarCatTempo() {
   el.outerHTML = cartaoCatTempo();
   const r2 = document.querySelector("#cartao-cattempo .rolar-x");
   if (r2) r2.scrollLeft = sl;
+  const top = document.getElementById("cartao-topo");
+  if (top) top.outerHTML = cartaoTopo();
 }
 function mudarCatTempo(id) { catTempo = id; refrescarCatTempo(); }
 function mudarMesesTempo(n) { mesesTempo = n; refrescarCatTempo(); }
@@ -2741,7 +2768,7 @@ function vistaEstat() {
     <p class="sec-titulo">Categorias ao longo do tempo</p>
     ${cartaoCatTempo()}
 
-    ${cartaoTopo(doMes, gasto)}
+    ${cartaoTopo()}
 
     <p class="sec-titulo">Dinheiro dos pais</p>
     ${seccaoPais()}
